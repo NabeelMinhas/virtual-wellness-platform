@@ -1,0 +1,101 @@
+services:
+  # Mock API Server
+  mock-api:
+    build:
+      context: .
+      dockerfile: Dockerfile.mock-api.dev
+    container_name: wellness-mock-api
+    ports:
+      - "3002:3002"
+    environment:
+      - NODE_ENV=production
+    networks:
+      - wellness-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3002/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    restart: unless-stopped
+
+  # PostgreSQL Database
+  postgres:
+    image: postgres:13
+    container_name: wellness-postgres
+    environment:
+      POSTGRES_DB: wellness_backend_development
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - wellness-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # Rails Backend
+  wellness-backend:
+    build:
+      context: ./wellness-backend
+      dockerfile: Dockerfile
+    container_name: wellness-backend
+    ports:
+      - "3001:3001"
+    environment:
+      - RAILS_ENV=development
+      - DATABASE_URL=postgresql://postgres:password@postgres:5432/wellness_backend_development
+      - EXTERNAL_API_BASE_URL=http://mock-api:3002
+      - EXTERNAL_API_KEY=demo123
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mock-api:
+        condition: service_healthy
+    volumes:
+      - ./wellness-backend:/app
+      - bundle_cache:/usr/local/bundle
+    networks:
+      - wellness-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3001/up"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    restart: unless-stopped
+
+  # React Frontend
+  wellness-frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    container_name: wellness-frontend
+    ports:
+      - "3000:3000"
+    depends_on:
+      wellness-backend:
+        condition: service_healthy
+    networks:
+      - wellness-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    restart: unless-stopped
+
+networks:
+  wellness-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  bundle_cache:
